@@ -6,7 +6,8 @@
 """MCP server over an Obsidian vault (Streamable HTTP, OAuth 2.1).
 
 Read tools (whole vault): list_notes, read_note, search_notes, read_frontmatter, read_backlinks.
-Write tools (only inside OBSIDIAN_MCP_WRITE_DIR, default 20-efforts/worldbuilding):
+Write tools (only inside OBSIDIAN_MCP_WRITE_DIR, comma separated, default
+20-efforts/worldbuilding,10-journal/daily):
 create_note, update_note. No deletes, no renames. Writes are atomic (hidden temp
 file + rename, invisible to iCloud and git), and the previous version of an
 updated note is copied to ~/.local/state/obsidian-mcp/backups/.
@@ -54,7 +55,9 @@ REDIRECT_HOSTS = {"claude.ai", "claude.com", "localhost", "127.0.0.1"}
 STATE = Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "obsidian-mcp"
 MAX_READ = 200_000
 MAX_WRITE = 200_000
-WRITE_DIR = os.environ.get("OBSIDIAN_MCP_WRITE_DIR", "20-efforts/worldbuilding").strip("/")
+WRITE_DIRS = [d.strip().strip("/") for d in os.environ.get(
+    "OBSIDIAN_MCP_WRITE_DIR", "20-efforts/worldbuilding,10-journal/daily").split(",") if d.strip()]
+WRITE_DIR = ", ".join(WRITE_DIRS)
 BACKUPS = STATE / "backups"
 WRITE_LOCK = threading.Lock()
 # names the vault's .gitignore skips (would never reach the git backup), plus iCloud conflict copies
@@ -88,13 +91,13 @@ def resolve(path: str) -> Path:
 
 
 def writable_path(path: str) -> Path:
-    root = (VAULT / WRITE_DIR).resolve()
+    roots = [(VAULT / d).resolve() for d in WRITE_DIRS]
     p = (VAULT / path).resolve()
     rel = p.relative_to(VAULT) if p.is_relative_to(VAULT) else None
-    if (rel is None or not p.is_relative_to(root) or p == root or not visible(rel)
+    if (rel is None or not any(p.is_relative_to(r) and p != r for r in roots) or not visible(rel)
             or UNBACKED_NAME.search(p.name) or len(p.name) > 120
             or any(ord(c) < 32 or c in '\\:*?"<>|' for c in str(rel))):
-        raise ValueError(f"writes are limited to .md notes under {WRITE_DIR}/ (got: {path})")
+        raise ValueError(f"writes are limited to .md notes under {WRITE_DIR} (got: {path})")
     return p
 
 
@@ -220,7 +223,7 @@ class VaultOAuth:
         return (
             "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
             "<title>Vault login</title><body style='font:16px system-ui;max-width:24rem;margin:4rem auto;padding:0 1rem'>"
-            f"<h1 style='font-size:1.2rem'>Obsidian vault</h1><p>{html.escape(client_name)} requests read access to the vault and write access to {html.escape(WRITE_DIR)}/ (no deletes).</p>{err}"
+            f"<h1 style='font-size:1.2rem'>Obsidian vault</h1><p>{html.escape(client_name)} requests read access to the vault and write access to {html.escape(WRITE_DIR)} (no deletes).</p>{err}"
             f"<form method=post><input type=hidden name=req value='{html.escape(req)}'>"
             "<input type=password name=password placeholder=Password autofocus required style='width:100%;padding:.5rem'>"
             "<button style='margin-top:.75rem;padding:.5rem 1rem'>Allow</button></form>")
@@ -350,7 +353,9 @@ def build_app():
         if len(content) > MAX_WRITE:
             raise ValueError("content too large")
         if not content.startswith("---\n"):
-            content = (f"---\ntags: [worldbuilding]\ntype: worldbuilding\n"
+            kind = "daily" if p.is_relative_to((VAULT / "10-journal/daily").resolve()) else "worldbuilding"
+            tags = "" if kind == "daily" else "tags: [worldbuilding]\n"
+            content = (f"---\n{tags}type: {kind}\n"
                        f"created: {datetime.now():%Y-%m-%d}\ncreated_by: claude\n---\n{content}")
         with WRITE_LOCK:
             if p.exists():
