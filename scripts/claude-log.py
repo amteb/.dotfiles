@@ -81,10 +81,6 @@ def vault_path():
     return Path(vaults[0]["path"])
 
 
-def note_path(vault, kind, key):
-    return vault / "10-journal/claude" / key[:4] / f"Claude {key}.md"
-
-
 # ---------------------------------------------------------------- periods
 
 def week_key(d):
@@ -327,24 +323,6 @@ def summarise(prompt):
     return out[i:] if i >= 0 else out
 
 
-def strip_note(text):
-    """Child note body without frontmatter, nav and the sessions table."""
-    text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)
-    text = text.split("\n## Sessions")[0].split("\n## Sources")[0]
-    return text.strip()
-
-
-def frontmatter(kind, key, extra):
-    lines = ["---", f"type: claude-{kind}", f"period: {key}", f"tags: [claude/{kind}]"]
-    lines += [f"{k}: {v}" for k, v in extra.items()]
-    return "\n".join(lines + ["---"])
-
-
-def nav(kind, key):
-    p = parent(kind, key)
-    return f"up: [[Claude {p[1]}]]" if p else ""
-
-
 def write(path, body):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".claude-log-")
@@ -354,23 +332,13 @@ def write(path, body):
 
 
 def hand_note(vault, key):
-    p = vault / "10-journal/daily" / key[:4] / f"{key}.md"
+    p = period_note(vault, "daily", key)
     return p.read_text() if p.exists() else ""
-
-
-def link_daily_note(vault, key):
-    """Append a link to the hand-written daily note, if one exists."""
-    daily = vault / "10-journal/daily" / key[:4] / f"{key}.md"
-    link = f"[[Claude {key}]]"
-    if daily.exists() and link not in daily.read_text():
-        with daily.open("a") as fh:
-            fh.write(f"\n# claude\n- {link}\n")
 
 
 def build_daily(vault, day, events, force=False, dry=False):
     key = day.isoformat()
-    path = note_path(vault, "daily", key)
-    if path.exists() and not force:
+    if daily_done(vault, key) and not force:
         return False
     sessions = group_sessions(events)
     if not sessions:
@@ -384,30 +352,105 @@ def build_daily(vault, day, events, force=False, dry=False):
     def t(ts):
         return f"{ts:%H:%M}" if ts.date() == day else f"{ts:%a %H:%M}"
     table = ["| Session | Project | Time |", "|---|---|---|"]
-    for s in sessions:
-        table.append(f"| `{s['id']}` | {project_name(s)} | {t(s['first'])}-{t(s['last'])} |")
-    projects = sorted({project_name(s) for s in sessions})
+    for s_ in sessions:
+        table.append(f"| `{s_['id']}` | {project_name(s_)} | {t(s_['first'])}-{t(s_['last'])} |")
+    projects = ", ".join(sorted({project_name(s_) for s_ in sessions}))
     high = bool(re.search(r"\A---\n(?:.*\n)*?high:\s*true\s*\n(?:.*\n)*?---", hand_note(vault, key)))
-    fm = frontmatter("daily", key, {
-        **({"high": "true"} if high else {}),
-        "sessions": len(sessions), "projects": "[" + ", ".join(projects) + "]",
-        "start": f"{events[0]['ts']:%Y-%m-%d %H:%M}", "end": f"{events[-1]['ts']:%Y-%m-%d %H:%M}"})
     flag = "**High night**\n\n" if high else ""
-    write(path, f"{fm}\n# Claude {key}\n{nav('daily', key)}\n\n{flag}{body}\n\n## Sessions\n"
-                + "\n".join(table) + "\n\nResume with `claude --resume <session>`.\n")
-    link_daily_note(vault, key)
+    meta = (f"Sessions: {len(sessions)} | Projects: {projects} | "
+            f"{events[0]['ts']:%Y-%m-%d %H:%M} to {events[-1]['ts']:%Y-%m-%d %H:%M}")
+    body = re.sub(r"^## ", "### ", body, flags=re.M)
+    put_block(vault, "daily", key, f"{meta}\n\n{flag}{body}\n\n### Sessions\n"
+              + "\n".join(table) + "\n\nResume with `claude --resume <session>`.", top=True)
     return True
 
 
-def build_rollup(vault, kind, key, force, dry):
-    path = note_path(vault, kind, key)
-    if path.exists() and not force:
+PERIOD_DIR = {"daily": "10-journal/daily", "weekly": "10-journal/weekly", "monthly": "10-journal/monthly",
+              "quarterly": "10-journal/quarterly", "yearly": "10-journal/yearly"}
+BLOCK = re.compile(r"%% claude-log:start %%\n.*?%% claude-log:end %%\n?", re.S)
+
+
+def period_note(vault, kind, key):
+    """Antonio's own note for a period; quarterly and yearly notes have no year folder."""
+    base = vault / PERIOD_DIR[kind]
+    return base / key[:4] / f"{key}.md" if kind in ("daily", "weekly", "monthly") else base / f"{key}.md"
+
+
+def claude_text(vault, kind, key):
+    """Material a period is summarised from: the logger block in a period or daily note."""
+    p = period_note(vault, kind, key)
+    m = BLOCK.search(p.read_text()) if p.exists() else None
+    if m:
+        return m.group(0).split("\n", 1)[1].rsplit("%% claude-log:end %%", 1)[0].strip()
+    return ""
+
+
+def daily_done(vault, key):
+    p = period_note(vault, "daily", key)
+    return p.exists() and bool(BLOCK.search(p.read_text()))
+
+
+def logged_days(vault):
+    days = set()
+    for f in (vault / "10-journal/daily").glob("????/????-??-??.md"):
+        if BLOCK.search(f.read_text()):
+            days.add(date.fromisoformat(f.stem))
+    return days
+
+
+CLAUDE_HEAD = re.compile(r"^(#{1,6})[ \t]+claude[ \t]*$", re.M | re.I)
+DUET_HEAD = re.compile(r"^#{1,6}[ \t]+claude duet\b.*$", re.M | re.I)
+
+
+def put_block(vault, kind, key, block, top=False):
+    """Insert or replace the logger's marked block in the note of a period.
+
+    top=True (daily notes): directly under the note's Claude heading; a new heading goes
+    above any "Claude Duet" section. Otherwise: end of the '## Claude' section."""
+    path = period_note(vault, kind, key)
+    block = f"%% claude-log:start %%\n{block}\n%% claude-log:end %%\n"
+    if not path.exists():
+        up = parent(kind, key)
+        made = key if kind == "daily" else date.today().isoformat()
+        fm = ["---", f"type: {kind}", f"created: {made}"]
+        if up:
+            fm.append(f'up: "[[{up[1]}]]"')
+        head = [f"# {key}", ""] if kind != "daily" else []
+        write(path, "\n".join(fm + ["---"] + head + ["## Claude", "", block]))
+        return
+    text = path.read_text()
+    if BLOCK.search(text):  # replace in place, whatever surrounds it
+        text = BLOCK.sub(lambda _: block, text, count=1)
+    elif top:
+        heads = list(CLAUDE_HEAD.finditer(text))
+        h = next((m for m in heads if m.group(1) == "##"), heads[0] if heads else None)
+        if h:
+            rest = text[h.end():].lstrip("\n")
+            text = text[:h.end()] + "\n\n" + block + ("\n" + rest if rest.strip() else "")
+        else:
+            section = "## Claude\n\n" + block
+            d = DUET_HEAD.search(text)
+            text = (text[:d.start()] + section + "\n" + text[d.start():] if d
+                    else text.rstrip("\n") + "\n\n" + section)
+    elif (m := re.search(r"^## Claude[ \t]*\n", text, re.M)):
+        rest = text[m.end():]
+        nxt = re.search(r"^## ", rest, re.M)
+        at = m.end() + (nxt.start() if nxt else len(rest))
+        text = text[:at].rstrip("\n") + "\n\n" + block + ("\n" + text[at:] if nxt else "")
+    else:
+        text = text.rstrip("\n") + "\n\n## Claude\n\n" + block
+    write(path, text)
+
+
+def build_rollup(vault, kind, key, force, dry=False):
+    path = period_note(vault, kind, key)
+    if path.exists() and BLOCK.search(path.read_text()) and not force:
         return False
     found = []
     for ck, k in children(kind, key):
-        p = note_path(vault, ck, k)
-        if p.exists():
-            found.append((ck, k, strip_note(p.read_text())))
+        t = claude_text(vault, ck, k)
+        if t:
+            found.append((ck, k, t))
     if not found:
         return False
     material = "\n\n".join(f"# {k}\n{t}" for _, k, t in found)
@@ -419,9 +462,9 @@ def build_rollup(vault, kind, key, force, dry):
         f"{SECTION_SPEC}\n\nSummarise the {kind} period {key} ({start} to {end}) from these "
         f"{found[0][0]} notes. Merge themes across notes instead of repeating them; keep "
         f"the most important links.\n\n{material}")
-    sources = "\n".join(f"- [[Claude {k}]]" for _, k, _ in found)
-    fm = frontmatter(kind, key, {"sources": len(found)})
-    write(path, f"{fm}\n# Claude {key}\n{nav(kind, key)}\n\n{body}\n\n## Sources\n{sources}\n")
+    body = re.sub(r"^## ", "### ", body, flags=re.M)
+    sources = ", ".join(f"[[{k}]]" for ck, k, _ in found)
+    put_block(vault, kind, key, f"{body}\n\nSources: {sources}")
     return True
 
 
@@ -439,7 +482,7 @@ def run(vault, force=False):
     for day in sorted(days):
         if day < today - timedelta(days=LOOKBACK_DAYS):
             continue
-        if note_path(vault, "daily", day.isoformat()).exists() and not force:
+        if daily_done(vault, day.isoformat()) and not force:
             continue
         if not day_closed(day, days, now):
             unfinished.add(day)
@@ -453,9 +496,8 @@ def run(vault, force=False):
             print(f"FAILED daily {day}: {exc}", file=sys.stderr)
 
     # Skip rollups reaching back before the first daily note: they would be partial forever.
-    firsts = [p.stem.removeprefix("Claude ") for p in
-              (vault / "10-journal/claude").glob("????/Claude ????-??-??.md")]
-    epoch = min(map(date.fromisoformat, firsts), default=today)
+    firsts = logged_days(vault)
+    epoch = min(firsts, default=today)
 
     for kind, count in (("weekly", 8), ("monthly", 4), ("quarterly", 3), ("yearly", 2)):
         keys, k = [], previous_key(kind, today)
