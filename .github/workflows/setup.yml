@@ -29,6 +29,9 @@ jobs:
       HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # A fresh HOME has no keychain, so macOS's credential helper blocks when
+      # git asks for one (it hung cloning tmux plugins). Fail instead of waiting.
+      GIT_TERMINAL_PROMPT: 0
     steps:
       - uses: actions/checkout@v4
       - name: Fresh HOME
@@ -40,6 +43,7 @@ jobs:
         run: |
           git config --global user.name ci
           git config --global user.email ci@example.invalid
+          git config --global credential.helper ''
           git clone "$GITHUB_WORKSPACE" "$HOME/.dotfiles"
           "$HOME/.dotfiles/scripts/setup.sh" -y </dev/null
       - name: Check the shell

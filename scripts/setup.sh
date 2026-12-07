@@ -94,7 +94,8 @@ fi
 tpm=$HOME/.config/tmux/plugins/tpm
 if has tmux && ask "Install tmux plugins"; then
     [[ -x $tpm/bin/install_plugins ]] || { rm -rf "$tpm"; git clone --depth 1 https://github.com/tmux-plugins/tpm "$tpm"; }
-    TMUX_PLUGIN_MANAGER_PATH="$HOME/.config/tmux/plugins/" "$tpm/bin/install_plugins"
+    # Plugins are public: a credential prompt means a bad name, so fail rather than wait.
+    GIT_TERMINAL_PROMPT=0 TMUX_PLUGIN_MANAGER_PATH="$HOME/.config/tmux/plugins/" "$tpm/bin/install_plugins"
 fi
 
 zsh_path=$(command -v zsh || true)
