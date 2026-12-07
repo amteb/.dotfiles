@@ -79,6 +79,17 @@ if [[ -d $REPO/.git ]] && ask "Set up the git smudge and clean filters"; then
 fi
 
 if ask "Stow the dotfiles into $HOME"; then
+    # Stow will not replace plain files, such as a stock ~/.zshrc or one an
+    # installer created; move them to a dated backup first.
+    backup=$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)
+    (cd "$REPO" && stow --no-folding --target="$HOME" --simulate . 2>&1 || true) |
+        sed -n -e 's/.* over existing target \(.*\) since neither a link nor a directory.*/\1/p' \
+            -e 's/.*existing target is neither a link nor a directory: \(.*\)$/\1/p' |
+        while IFS= read -r f; do
+            mkdir -p "$backup/$(dirname "$f")"
+            mv "$HOME/$f" "$backup/$f"
+            echo "Moved ~/$f to $backup/$f"
+        done
     (cd "$REPO" && stow --no-folding --target="$HOME" .)
 fi
 
