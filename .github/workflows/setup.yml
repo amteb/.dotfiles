@@ -18,22 +18,35 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 30
     env:
-      # Installs a system extension that a CI runner cannot load.
-      HOMEBREW_BUNDLE_CASK_SKIP: karabiner-elements
+      # GUI apps are not needed to test the shell setup, and Karabiner installs a
+      # system extension a runner cannot load.
+      HOMEBREW_BUNDLE_CASK_SKIP: ghostty karabiner-elements linearmouse
+      # The runner image ships many outdated formulas; upgrading them and their
+      # dependents is what makes a clean install slow.
+      HOMEBREW_BUNDLE_NO_UPGRADE: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - uses: actions/checkout@v4
-      - name: Setup in a fresh HOME
+      - name: Fresh HOME
         run: |
-          export HOME="$RUNNER_TEMP/home"
-          mkdir -p "$HOME"
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+      - name: Setup
+        timeout-minutes: 25
+        run: |
           git config --global user.name ci
           git config --global user.email ci@example.invalid
           git clone "$GITHUB_WORKSPACE" "$HOME/.dotfiles"
-          "$HOME/.dotfiles/scripts/setup.sh" -y
+          "$HOME/.dotfiles/scripts/setup.sh" -y </dev/null
+      - name: Check the shell
+        timeout-minutes: 5
+        run: |
           test -L "$HOME/.zshrc"
-          HOME="$HOME" zsh -l -i -c 'starship --version && zoxide --version && nvim --version | head -1'
+          zsh -l -i -c 'starship --version && zoxide --version && nvim --version | head -1' </dev/null
 
   almalinux:
     runs-on: ubuntu-latest
