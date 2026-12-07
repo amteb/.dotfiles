@@ -6,23 +6,14 @@ Utility scripts for system setup, workflow automation, and dotfiles management.
 
 ### `setup.sh`
 
-Main installation script for new systems. Detects OS (macOS/Linux/WSL) and installs dependencies.
+Sets up a new macOS or Linux machine. Safe to rerun.
 
 ```bash
-./scripts/setup.sh
+./scripts/setup.sh       # ask before each step
+./scripts/setup.sh -y    # unattended
 ```
 
-**Installs:**
-- Core utilities: `curl`, `wget`, `git`, `bat`, `fd`, `fzf`, `ripgrep`, `jq`, `zoxide`, `eza`, `git-delta`, `sd`
-- Development tools: `neovim`, `tmux`, `uv`, `tlrc`
-- Shell: `zsh`, `starship`, `antidote`
-- Security: `keychain`, `gitleaks`, `pre-commit`
-- Symlink manager: `stow`
-
-**Also configures:**
-- Git to include `.gitconfig.dotfiles`
-- Git smudge/clean filters
-- Pre-commit hooks
+Steps: Homebrew prerequisites on Linux (apt, dnf or pacman), Homebrew, `brew bundle` on the `Brewfile`, Claude Code, smudge/clean filters, `stow --no-folding .`, the `.gitconfig.dotfiles` include, pre-commit hooks, tmux plugins. On NixOS it only stows.
 
 ### `setup_smudge_clean.sh`
 
@@ -289,7 +280,6 @@ Ensures personal information is filtered out of commits.
 
 **Checks for actual values in:**
 - `.zshrc`, `.zshenv`, `.zprofile`
-- `.config/hatch/config.toml`
 
 ### `verify-git-filters.sh`
 
@@ -314,7 +304,7 @@ Detects common dotfile mistakes:
 | `tmux-sessionizer.zsh` | `tmux`, `fzf`, `fd`, `eza` |
 | `git-autosync.sh` | `git`, `cron` |
 | `health.sh` | `git`, `stow`, `pre-commit` |
-| `setup.sh` | `brew` (macOS) or `apt` (Linux) |
+| `setup.sh` | `curl`, `git`; installs Homebrew if missing |
 
 ## Environment Variables
 

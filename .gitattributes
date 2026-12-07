@@ -4,4 +4,3 @@
 .zshrc filter=substitution
 .zshenv filter=substitution
 .zprofile filter=substitution
-.config/hatch/config.toml filter=substitution

@@ -2,7 +2,7 @@
 # Verify no personal information is accidentally committed
 # Checks that git clean filters converted actual values to placeholders
 
-filtered_files=(".zshrc" ".zshenv" ".zprofile" ".config/hatch/config.toml")
+filtered_files=(".zshrc" ".zshenv" ".zprofile")
 
 home_path="$HOME"
 git_email=$(git config user.email 2>/dev/null)

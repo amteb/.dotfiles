@@ -2,16 +2,14 @@
 default:
     @just --list
 
-# Run setup.sh and stow dotfiles
+# Set up this machine (see README)
 install:
-    @echo "Installing dotfiles..."
     ./scripts/setup.sh
-    stow --no-folding .
 
 # Update dependencies and pre-commit hooks
 update:
     @echo "Updating dependencies..."
-    @if command -v brew >/dev/null 2>&1; then brew upgrade; fi
+    @if command -v brew >/dev/null 2>&1; then brew bundle --file=Brewfile && brew upgrade; fi
     @if command -v pre-commit >/dev/null 2>&1; then pre-commit autoupdate; fi
     @echo "Update complete!"
 

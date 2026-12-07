@@ -259,46 +259,14 @@ restow -s
 
 ### sto
 
-**Install and Add to Stow Setup**
+**Install with Homebrew and record it in the Brewfile**
 
-Executes an installation command and automatically adds it to `scripts/setup.sh` for future dotfiles setup on new machines.
-
-**Usage:**
 ```bash
-sto <install-command>
+sto <formula>...          # brew install, then add `brew "<formula>"`
+sto --cask <cask>...      # brew install --cask, then add `cask "<cask>" if OS.mac?`
 ```
 
-**Behavior:**
-1. Executes the installation command
-2. Checks if command already exists in `setup.sh`
-3. If new, appends command to `setup.sh`
-4. Commits and pushes the change to dotfiles repo
-
-**Examples:**
-```bash
-# Install package and add to setup
-sto brew install ripgrep
-# Output:
-# ... installation output ...
-# Installation command logged and dotfiles repo synced.
-
-# Install multiple packages
-sto brew install bat exa fd
-# Output:
-# ... installation output ...
-# Installation command logged and dotfiles repo synced.
-
-# If command already exists
-sto brew install ripgrep
-# Output:
-# ... installation output ...
-# Command already exists in setup.sh: brew install ripgrep
-```
-
-**Use Cases:**
-- Track installed packages across machines
-- Maintain reproducible dotfiles setup
-- Automatically document installation steps
+Names already in the Brewfile are skipped. A change is committed and pushed. `scripts/setup.sh` installs the whole Brewfile on a new machine.
 
 ---
 

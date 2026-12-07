@@ -1,6 +1,6 @@
 return {
     {
-        "atbraz/ghostty-theme-sync.nvim",
+        "amteb/ghostty-theme-sync.nvim",
         lazy = true,
         priority = 999,
         config = function()

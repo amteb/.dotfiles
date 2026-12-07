@@ -1,0 +1,77 @@
+# Runs scripts/setup.sh -y on clean machines: a fresh HOME on macOS and Ubuntu,
+# and a non-root user in an AlmaLinux container (Homebrew refuses root).
+name: setup
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # GUI apps are not needed to test the shell setup, and Karabiner installs a
+      # system extension a runner cannot load.
+      HOMEBREW_BUNDLE_CASK_SKIP: ghostty karabiner-elements linearmouse
+      # The runner image ships many outdated formulas; upgrading them and their
+      # dependents is what makes a clean install slow.
+      HOMEBREW_BUNDLE_NO_UPGRADE: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      # A fresh HOME has no keychain, so macOS's credential helper blocks when
+      # git asks for one (it hung cloning tmux plugins). Fail instead of waiting.
+      GIT_TERMINAL_PROMPT: 0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fresh HOME
+        run: |
+          mkdir -p "$RUNNER_TEMP/home"
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+      - name: Setup
+        timeout-minutes: 25
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          git config --global credential.helper ''
+          git clone "$GITHUB_WORKSPACE" "$HOME/.dotfiles"
+          "$HOME/.dotfiles/scripts/setup.sh" -y </dev/null
+      - name: Check the shell
+        timeout-minutes: 5
+        run: |
+          test -L "$HOME/.zshrc"
+          zsh -l -i -c 'starship --version && zoxide --version && nvim --version | head -1' </dev/null
+
+  almalinux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: almalinux:9
+    steps:
+      - name: Base packages and a non-root user
+        run: |
+          dnf install -y git sudo shadow-utils
+          useradd -m tester
+          echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester
+      - uses: actions/checkout@v4
+      - name: Setup as tester
+        run: |
+          chown -R tester "$GITHUB_WORKSPACE"
+          sudo -u tester -H bash -euo pipefail -c '
+            git config --global --add safe.directory "*"
+            git config --global user.name ci
+            git config --global user.email ci@example.invalid
+            git clone "'"$GITHUB_WORKSPACE"'" ~/.dotfiles
+            ~/.dotfiles/scripts/setup.sh -y
+            test -L ~/.zshrc
+            zsh -l -i -c "starship --version && zoxide --version && nvim --version | head -1"
+          '

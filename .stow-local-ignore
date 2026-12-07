@@ -51,3 +51,7 @@ _darcs
 docs/
 justfile
 .claude
+
+# Repo tooling
+Brewfile
+\.github
