@@ -1,0 +1,60 @@
+# Runs scripts/setup.sh -y on clean machines: a fresh HOME on macOS and Ubuntu,
+# and a non-root user in an AlmaLinux container (Homebrew refuses root).
+name: setup
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # Installs a system extension that a CI runner cannot load.
+      HOMEBREW_BUNDLE_CASK_SKIP: karabiner-elements
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup in a fresh HOME
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          git clone "$GITHUB_WORKSPACE" "$HOME/.dotfiles"
+          "$HOME/.dotfiles/scripts/setup.sh" -y
+          test -L "$HOME/.zshrc"
+          HOME="$HOME" zsh -l -i -c 'starship --version && zoxide --version && nvim --version | head -1'
+
+  almalinux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container: almalinux:9
+    steps:
+      - name: Base packages and a non-root user
+        run: |
+          dnf install -y git sudo shadow-utils
+          useradd -m tester
+          echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester
+      - uses: actions/checkout@v4
+      - name: Setup as tester
+        run: |
+          chown -R tester "$GITHUB_WORKSPACE"
+          sudo -u tester -H bash -euo pipefail -c '
+            git config --global --add safe.directory "*"
+            git config --global user.name ci
+            git config --global user.email ci@example.invalid
+            git clone "'"$GITHUB_WORKSPACE"'" ~/.dotfiles
+            ~/.dotfiles/scripts/setup.sh -y
+            test -L ~/.zshrc
+            zsh -l -i -c "starship --version && zoxide --version && nvim --version | head -1"
+          '

@@ -13,42 +13,43 @@ qpopd() {
     popd >/dev/null
 }
 
-# Install a package and add the command to setup.sh
+# Install Homebrew packages and record them in the Brewfile
+# Usage: sto <formula>...   or   sto --cask <cask>...
 function install_and_add_to_stow_setup() {
-    local cmd="$*"
-
-    if [ -z "$cmd" ]; then
-        echo "No command provided."
+    local kind=brew
+    if [[ $1 == --cask ]]; then
+        kind=cask
+        shift
+    fi
+    if (( $# == 0 )); then
+        echo "Usage: sto [--cask] <name>..."
         return 1
     fi
 
-    eval "$cmd"
-    if [ $? -ne 0 ]; then
-        echo "Installation command failed: $cmd"
-        return 1
-    fi
-
-    SETUP_SCRIPT="$DOTFILES/scripts/setup.sh"
-
-    if grep -Fxq "$cmd" "$SETUP_SCRIPT"; then
-        echo "Command already exists in setup.sh: $cmd"
+    if [[ $kind == cask ]]; then
+        brew install --cask "$@" || return 1
     else
-        echo "\n$cmd" >>"$SETUP_SCRIPT"
-
-        qpushd "$DOTFILES"
-        git add $SETUP_SCRIPT
-
-        if ! git diff --cached --quiet; then
-            git commit -m "feat: add new installation command: $cmd"
-            git push
-
-            echo "Installation command logged and dotfiles repo synced."
-        else
-            echo "No changes to commit."
-        fi
-
-        qpopd
+        brew install "$@" || return 1
     fi
+
+    local brewfile="$DOTFILES/Brewfile" name added=()
+    for name in "$@"; do
+        grep -q "^ *$kind \"$name\"" "$brewfile" && continue
+        if [[ $kind == cask ]]; then
+            echo "cask \"$name\" if OS.mac?" >>"$brewfile"
+        else
+            echo "brew \"$name\"" >>"$brewfile"
+        fi
+        added+=("$name")
+    done
+    if (( ${#added} == 0 )); then
+        echo "Already in the Brewfile: $*"
+        return 0
+    fi
+
+    git -C "$DOTFILES" add Brewfile
+    git -C "$DOTFILES" commit -m "feat(brew): add ${added[*]}"
+    git -C "$DOTFILES" push
 }
 
 # Restow dotfiles and commit changes with safety checks

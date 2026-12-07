@@ -1,0 +1,38 @@
+# Tools these dotfiles configure or call. `scripts/setup.sh` installs them with
+# `brew bundle`; add one with `sto <formula>` or `sto --cask <cask>`.
+
+brew "atuin"
+brew "bat"
+brew "btop"
+brew "cheat"
+brew "direnv"
+brew "eza"
+brew "fd"
+brew "fzf"
+brew "gh"
+brew "git"
+brew "git-delta"
+brew "gitleaks"
+brew "glow"
+brew "jj"
+brew "jq"
+brew "just"
+brew "keychain"
+brew "lazygit"
+brew "neovim"
+brew "pre-commit"
+brew "ripgrep"
+brew "sd"
+brew "starship"
+brew "stow"
+brew "tlrc"
+brew "tmux"
+brew "uv"
+brew "zoxide"
+
+if OS.mac?
+  cask "claude-code"
+  cask "ghostty"
+  cask "karabiner-elements"
+  cask "linearmouse"
+end

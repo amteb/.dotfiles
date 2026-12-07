@@ -7,13 +7,13 @@ if command -v jj &> /dev/null; then
 fi
 
 # Starship prompt
-eval "$(starship init zsh)"
+command -v starship >/dev/null && eval "$(starship init zsh)"
 
 # direnv
 command -v direnv >/dev/null && eval "$(direnv hook zsh)"
 
 # Zoxide (smart cd)
-eval "$(zoxide init zsh)"
+command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 
 # Opam (OCaml package manager)
 # This section can be safely removed if not using OCaml
